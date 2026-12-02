@@ -22,6 +22,7 @@
   }
   h1 { text-align: center; font-size: 30px; font-weight: 800; letter-spacing: .2px; }
   .clock { text-align: center; color: #7a8794; font-size: 17px; margin: 8px 0 18px; }
+  .hint { text-align: center; color: #7a8794; font-size: 13.5px; margin: -8px 0 14px; }
   table { width: 100%; border-collapse: collapse; }
   th, td { border: 1px solid #dfe5ec; padding: 10px 6px; text-align: center; }
   th { font-size: 19px; font-weight: 800; background: #fbfcfd; }
@@ -33,10 +34,17 @@
     font: inherit; text-align: center; color: inherit;
   }
   input:focus { background: #eef6ff; border-radius: 6px; }
-  td.qty input { font-size: 19px; }
-  td.denom input { font-size: 17px; color: #1c2733; }
-  td.denom input::placeholder { color: #b3bfcb; font-size: 14px; }
-  tr.custom td { background: #fffdf4; }
+  /* Cot so luong: 3 lan nhap cho moi menh gia */
+  td.qty { padding: 6px; }
+  .qrow {
+    display: flex; align-items: center; gap: 6px;
+    border-bottom: 1px dashed #e3e9f0; padding: 3px 0;
+  }
+  .qrow:last-of-type { border-bottom: none; }
+  .qrow .lb { flex: 0 0 40px; text-align: left; font-size: 12.5px; color: #8b98a5; }
+  .qrow input { font-size: 18px; text-align: right; padding-right: 4px; }
+  .qsum { margin-top: 4px; font-size: 13.5px; font-weight: 700; color: #1e88e5; text-align: right; }
+  .qsum.zero { color: #9aa7b4 !important; font-weight: 400; }
   .total {
     margin-top: 16px; background: #edf1f6; border-radius: 12px;
     text-align: center; padding: 14px 8px;
@@ -82,9 +90,16 @@
     .card { box-shadow: none; border-radius: 0; max-width: 52mm; padding: 0; margin: 0 auto; }
     h1 { font-size: 16px; }
     .clock { font-size: 10px; margin: 4px 0 8px; color: #000; }
+    .hint { display: none; }
     th, td { border-color: #999; padding: 3px 2px; }
     th { font-size: 11px; background: #fff; }
-    td.denom, td.amount, td.qty input { font-size: 11px; }
+    td.denom, td.amount { font-size: 11px; }
+    td.qty { padding: 2px; }
+    .qrow { border-bottom: none; padding: 0; }
+    .qrow .lb { flex-basis: 24px; font-size: 8px; color: #000; }
+    .qrow input { font-size: 11px; }
+    .qsum { font-size: 9px; color: #000; margin-top: 1px; }
+    .qsum.zero { color: #000 !important; }
     .zero { color: #000 !important; }
     .total {
       font-size: 13px; padding: 6px 2px; margin-top: 8px;
@@ -92,7 +107,6 @@
     }
     .btns, .calc, .toast { display: none !important; }
     input { background: transparent !important; }
-    tr.custom.empty { display: none; }
   }
 </style>
 </head>
@@ -100,10 +114,11 @@
 <div class="card">
   <h1>Bảng Kê Tiền Mặt</h1>
   <div class="clock" id="clock">--:--:--</div>
+  <div class="hint">Mỗi mệnh giá nhập được 3 lần — app tự cộng dồn số tờ</div>
 
   <table>
     <thead>
-      <tr><th style="width:30%">Mệnh giá</th><th style="width:30%">Số lượng</th><th style="width:40%">Thành tiền</th></tr>
+      <tr><th style="width:28%">Mệnh giá</th><th style="width:34%">Số lượng (tờ)</th><th style="width:38%">Thành tiền</th></tr>
     </thead>
     <tbody id="rows"></tbody>
   </table>
@@ -129,82 +144,66 @@
 "use strict";
 // ===== Du lieu =====
 var DENOMS = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000];
-var EXTRA = 3; // 3 dong tu them menh gia
+var LAN = 3; // moi menh gia nhap so to lam 3 lan, cong don
 var STORE_KEY = "bang-ke-tien-mat-v1";
 
-var qty = [];        // so luong tung dong (9 dong co dinh + 3 dong them)
-var extraDenom = []; // menh gia cua 3 dong them
-for (var i = 0; i < DENOMS.length + EXTRA; i++) qty.push(0);
-for (var j = 0; j < EXTRA; j++) extraDenom.push(0);
+// entries[i] = [lan1, lan2, lan3] cua menh gia i
+var entries = [];
+for (var i = 0; i < DENOMS.length; i++) entries.push([0, 0, 0]);
 
 function fmt(n) {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 function digitsOnly(s) { return String(s).replace(/[^\d]/g, ""); }
+function sumQty(i) { return entries[i][0] + entries[i][1] + entries[i][2]; }
 
 // ===== Dung bang =====
 var rowsEl = document.getElementById("rows");
-var rowRefs = [];
+var amtCells = [], sumCells = [];
 
 function buildRows() {
   var html = "";
   for (var i = 0; i < DENOMS.length; i++) {
     html += '<tr>' +
       '<td class="denom">' + fmt(DENOMS[i]) + '</td>' +
-      '<td class="qty"><input inputmode="numeric" pattern="[0-9]*" data-q="' + i + '" value="0"></td>' +
+      '<td class="qty">';
+    for (var k = 0; k < LAN; k++) {
+      html += '<div class="qrow"><span class="lb">Lần ' + (k + 1) + '</span>' +
+        '<input inputmode="numeric" pattern="[0-9]*" data-i="' + i + '" data-k="' + k + '" value="0"></div>';
+    }
+    html += '<div class="qsum zero" data-s="' + i + '">= 0 tờ</div></td>' +
       '<td class="amount zero" data-a="' + i + '">0</td></tr>';
-  }
-  for (var k = 0; k < EXTRA; k++) {
-    var idx = DENOMS.length + k;
-    html += '<tr class="custom">' +
-      '<td class="denom"><input inputmode="numeric" pattern="[0-9]*" data-d="' + k + '" placeholder="Mệnh giá khác"></td>' +
-      '<td class="qty"><input inputmode="numeric" pattern="[0-9]*" data-q="' + idx + '" value="0"></td>' +
-      '<td class="amount zero" data-a="' + idx + '">0</td></tr>';
   }
   rowsEl.innerHTML = html;
 
-  var qInputs = rowsEl.querySelectorAll("[data-q]");
-  for (var a = 0; a < qInputs.length; a++) {
-    qInputs[a].addEventListener("input", function () {
-      var i2 = +this.getAttribute("data-q");
+  var inputs = rowsEl.querySelectorAll("input[data-i]");
+  for (var a = 0; a < inputs.length; a++) {
+    inputs[a].addEventListener("input", function () {
+      var i2 = +this.getAttribute("data-i"), k2 = +this.getAttribute("data-k");
       var v = parseInt(digitsOnly(this.value), 10);
-      qty[i2] = isNaN(v) ? 0 : v;
-      this.classList.toggle("zero", qty[i2] === 0);
+      entries[i2][k2] = isNaN(v) ? 0 : v;
+      this.classList.toggle("zero", entries[i2][k2] === 0);
       recalc(); save();
     });
-    qInputs[a].addEventListener("focus", function () { this.select(); });
+    inputs[a].addEventListener("focus", function () { this.select(); });
   }
-  var dInputs = rowsEl.querySelectorAll("[data-d]");
-  for (var b = 0; b < dInputs.length; b++) {
-    dInputs[b].addEventListener("input", function () {
-      var k2 = +this.getAttribute("data-d");
-      var v = parseInt(digitsOnly(this.value), 10);
-      extraDenom[k2] = isNaN(v) ? 0 : v;
-      this.value = extraDenom[k2] ? fmt(extraDenom[k2]) : "";
-      recalc(); save();
-    });
-    dInputs[b].addEventListener("focus", function () { this.select(); });
-  }
-  rowRefs = rowsEl.querySelectorAll("[data-a]");
-}
-
-function denomOf(i) {
-  return i < DENOMS.length ? DENOMS[i] : extraDenom[i - DENOMS.length];
+  amtCells = rowsEl.querySelectorAll("[data-a]");
+  sumCells = rowsEl.querySelectorAll("[data-s]");
 }
 
 function recalc() {
   var total = 0;
-  for (var i = 0; i < qty.length; i++) {
-    var amt = denomOf(i) * qty[i];
+  for (var i = 0; i < DENOMS.length; i++) {
+    var tq = sumQty(i);
+    var amt = DENOMS[i] * tq;
     total += amt;
-    var cell = rowRefs[i];
-    if (cell) {
-      cell.textContent = fmt(amt);
-      cell.classList.toggle("zero", amt === 0);
+    if (amtCells[i]) {
+      amtCells[i].textContent = fmt(amt);
+      amtCells[i].classList.toggle("zero", amt === 0);
     }
-    var tr = cell ? cell.parentNode : null;
-    if (tr && tr.classList.contains("custom")) {
-      tr.classList.toggle("empty", denomOf(i) === 0 && qty[i] === 0);
+    if (sumCells[i]) {
+      sumCells[i].textContent = "= " + fmt(tq) + " tờ";
+      sumCells[i].classList.toggle("zero", tq === 0);
     }
   }
   document.getElementById("total").textContent = fmt(total);
@@ -213,7 +212,7 @@ function recalc() {
 // ===== Luu / khoi phuc so lieu tren may =====
 function save() {
   try {
-    localStorage.setItem(STORE_KEY, JSON.stringify({ q: qty, d: extraDenom }));
+    localStorage.setItem(STORE_KEY, JSON.stringify({ e: entries }));
   } catch (e) {}
 }
 function restore() {
@@ -221,22 +220,23 @@ function restore() {
     var raw = localStorage.getItem(STORE_KEY);
     if (!raw) return;
     var data = JSON.parse(raw);
-    if (data && data.q) {
-      for (var i = 0; i < qty.length && i < data.q.length; i++) qty[i] = +data.q[i] || 0;
+    if (data && data.e) {
+      for (var i = 0; i < DENOMS.length && i < data.e.length; i++) {
+        for (var k = 0; k < LAN && k < data.e[i].length; k++) {
+          entries[i][k] = +data.e[i][k] || 0;
+        }
+      }
+    } else if (data && data.q) {
+      // Du lieu ban cu: 1 so luong / menh gia -> cho vao Lan 1
+      for (var j = 0; j < DENOMS.length && j < data.q.length; j++) {
+        entries[j][0] = +data.q[j] || 0;
+      }
     }
-    if (data && data.d) {
-      for (var k = 0; k < EXTRA && k < data.d.length; k++) extraDenom[k] = +data.d[k] || 0;
-    }
-    var qInputs = rowsEl.querySelectorAll("[data-q]");
-    for (var a = 0; a < qInputs.length; a++) {
-      var i2 = +qInputs[a].getAttribute("data-q");
-      qInputs[a].value = qty[i2];
-      qInputs[a].classList.toggle("zero", qty[i2] === 0);
-    }
-    var dInputs = rowsEl.querySelectorAll("[data-d]");
-    for (var b = 0; b < dInputs.length; b++) {
-      var k2 = +dInputs[b].getAttribute("data-d");
-      dInputs[b].value = extraDenom[k2] ? fmt(extraDenom[k2]) : "";
+    var inputs = rowsEl.querySelectorAll("input[data-i]");
+    for (var a = 0; a < inputs.length; a++) {
+      var i2 = +inputs[a].getAttribute("data-i"), k2 = +inputs[a].getAttribute("data-k");
+      inputs[a].value = entries[i2][k2];
+      inputs[a].classList.toggle("zero", entries[i2][k2] === 0);
     }
   } catch (e) {}
 }
@@ -270,16 +270,12 @@ document.getElementById("btnPdf").addEventListener("click", function () {
   setTimeout(function () { window.print(); }, 600);
 });
 document.getElementById("btnClear").addEventListener("click", function () {
-  var has = qty.some(function (x) { return x > 0; }) ||
-            extraDenom.some(function (x) { return x > 0; });
+  var has = entries.some(function (e) { return e[0] + e[1] + e[2] > 0; });
   if (!has) { toast("Bảng đang trống rồi"); return; }
   if (!confirm("Xóa tất cả số lượng đã nhập?")) return;
-  for (var i = 0; i < qty.length; i++) qty[i] = 0;
-  for (var k = 0; k < EXTRA; k++) extraDenom[k] = 0;
-  var qInputs = rowsEl.querySelectorAll("[data-q]");
-  for (var a = 0; a < qInputs.length; a++) { qInputs[a].value = 0; qInputs[a].classList.add("zero"); }
-  var dInputs = rowsEl.querySelectorAll("[data-d]");
-  for (var b = 0; b < dInputs.length; b++) dInputs[b].value = "";
+  for (var i = 0; i < DENOMS.length; i++) entries[i] = [0, 0, 0];
+  var inputs = rowsEl.querySelectorAll("input[data-i]");
+  for (var a = 0; a < inputs.length; a++) { inputs[a].value = 0; inputs[a].classList.add("zero"); }
   recalc(); save();
   toast("Đã xóa tất cả");
 });
