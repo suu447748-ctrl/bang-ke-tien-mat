@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Bảng Kê Tiền Mặt</title>
+<meta name="theme-color" content="#1e88e5">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { background: #e9eef4; }
+  body {
+    font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    color: #1c2733; padding: 14px 10px 30px;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .card {
+    max-width: 560px; margin: 6px auto 0; background: #fff;
+    border-radius: 22px; padding: 26px 16px 20px;
+    box-shadow: 0 4px 24px rgba(30, 60, 100, .10);
+  }
+  h1 { text-align: center; font-size: 30px; font-weight: 800; letter-spacing: .2px; }
+  .clock { text-align: center; color: #7a8794; font-size: 17px; margin: 8px 0 18px; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { border: 1px solid #dfe5ec; padding: 10px 6px; text-align: center; }
+  th { font-size: 19px; font-weight: 800; background: #fbfcfd; }
+  td.denom { font-size: 19px; }
+  td.amount { font-size: 19px; }
+  .zero { color: #9aa7b4 !important; }
+  input {
+    width: 100%; border: none; outline: none; background: transparent;
+    font: inherit; text-align: center; color: inherit;
+  }
+  input:focus { background: #eef6ff; border-radius: 6px; }
+  td.qty input { font-size: 19px; }
+  td.denom input { font-size: 17px; color: #1c2733; }
+  td.denom input::placeholder { color: #b3bfcb; font-size: 14px; }
+  tr.custom td { background: #fffdf4; }
+  .total {
+    margin-top: 16px; background: #edf1f6; border-radius: 12px;
+    text-align: center; padding: 14px 8px;
+    color: #1e88e5; font-size: 23px; font-weight: 800;
+  }
+  .btns { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+  .btns button {
+    border: none; border-radius: 12px; padding: 15px 6px; cursor: pointer;
+    color: #fff; font-size: 18px; font-weight: 700;
+  }
+  .btns button:active { filter: brightness(.92); }
+  .b-print { background: #2196f3; }
+  .b-pdf   { background: #00bfa5; }
+  .b-clear { background: #f26a4b; }
+  .b-calc  { background: #607d8b; }
+  .calc {
+    margin-top: 16px; border: 1px solid #dfe5ec; border-radius: 14px;
+    padding: 12px; background: #f7fafc;
+  }
+  .calc .disp {
+    background: #fff; border: 1px solid #dfe5ec; border-radius: 10px;
+    min-height: 56px; padding: 8px 12px; text-align: right;
+    font-size: 30px; font-weight: 700; overflow-x: auto; white-space: nowrap;
+  }
+  .calc .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
+  .calc .grid button {
+    border: 1px solid #d5dde6; background: #fff; border-radius: 10px;
+    padding: 13px 0; font-size: 19px; font-weight: 600; cursor: pointer;
+  }
+  .calc .grid button.op { background: #e3f0fb; color: #1565c0; }
+  .calc .grid button.eq { background: #1e88e5; color: #fff; border-color: #1e88e5; }
+  .calc .grid button:active { filter: brightness(.94); }
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
+    background: rgba(28, 39, 51, .94); color: #fff; padding: 11px 18px; border-radius: 24px;
+    font-size: 15px; opacity: 0; pointer-events: none; transition: all .25s; max-width: 92vw; text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  @media print {
+    /* In bill theo kho giay nhiet 58mm cua may in hoa don (Xprinter...) */
+    @page { size: 58mm auto; margin: 3mm; }
+    body { background: #fff; padding: 0; }
+    .card { box-shadow: none; border-radius: 0; max-width: 52mm; padding: 0; margin: 0 auto; }
+    h1 { font-size: 16px; }
+    .clock { font-size: 10px; margin: 4px 0 8px; color: #000; }
+    th, td { border-color: #999; padding: 3px 2px; }
+    th { font-size: 11px; background: #fff; }
+    td.denom, td.amount, td.qty input { font-size: 11px; }
+    .zero { color: #000 !important; }
+    .total {
+      font-size: 13px; padding: 6px 2px; margin-top: 8px;
+      background: #fff; color: #000; border-top: 1px dashed #000; border-radius: 0;
+    }
+    .btns, .calc, .toast { display: none !important; }
+    input { background: transparent !important; }
+    tr.custom.empty { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>Bảng Kê Tiền Mặt</h1>
+  <div class="clock" id="clock">--:--:--</div>
+
+  <table>
+    <thead>
+      <tr><th style="width:30%">Mệnh giá</th><th style="width:30%">Số lượng</th><th style="width:40%">Thành tiền</th></tr>
+    </thead>
+    <tbody id="rows"></tbody>
+  </table>
+
+  <div class="total">Tổng cộng: <span id="total">0</span> ₫</div>
+
+  <div class="btns">
+    <button class="b-print" id="btnPrint">🖨 In bill</button>
+    <button class="b-pdf" id="btnPdf">💾 Lưu (PDF)</button>
+    <button class="b-clear" id="btnClear">🗑 Xóa tất cả</button>
+    <button class="b-calc" id="btnCalc">🧮 Máy tính</button>
+  </div>
+
+  <div class="calc" id="calc" hidden>
+    <div class="disp" id="calcDisp">0</div>
+    <div class="grid" id="calcGrid"></div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+// ===== Du lieu =====
+var DENOMS = [500000, 200000, 100000, 50000, 20000, 10000, 5000, 2000, 1000];
+var EXTRA = 3; // 3 dong tu them menh gia
+var STORE_KEY = "bang-ke-tien-mat-v1";
+
+var qty = [];        // so luong tung dong (9 dong co dinh + 3 dong them)
+var extraDenom = []; // menh gia cua 3 dong them
+for (var i = 0; i < DENOMS.length + EXTRA; i++) qty.push(0);
+for (var j = 0; j < EXTRA; j++) extraDenom.push(0);
+
+function fmt(n) {
+  return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+function digitsOnly(s) { return String(s).replace(/[^\d]/g, ""); }
+
+// ===== Dung bang =====
+var rowsEl = document.getElementById("rows");
+var rowRefs = [];
+
+function buildRows() {
+  var html = "";
+  for (var i = 0; i < DENOMS.length; i++) {
+    html += '<tr>' +
+      '<td class="denom">' + fmt(DENOMS[i]) + '</td>' +
+      '<td class="qty"><input inputmode="numeric" pattern="[0-9]*" data-q="' + i + '" value="0"></td>' +
+      '<td class="amount zero" data-a="' + i + '">0</td></tr>';
+  }
+  for (var k = 0; k < EXTRA; k++) {
+    var idx = DENOMS.length + k;
+    html += '<tr class="custom">' +
+      '<td class="denom"><input inputmode="numeric" pattern="[0-9]*" data-d="' + k + '" placeholder="Mệnh giá khác"></td>' +
+      '<td class="qty"><input inputmode="numeric" pattern="[0-9]*" data-q="' + idx + '" value="0"></td>' +
+      '<td class="amount zero" data-a="' + idx + '">0</td></tr>';
+  }
+  rowsEl.innerHTML = html;
+
+  var qInputs = rowsEl.querySelectorAll("[data-q]");
+  for (var a = 0; a < qInputs.length; a++) {
+    qInputs[a].addEventListener("input", function () {
+      var i2 = +this.getAttribute("data-q");
+      var v = parseInt(digitsOnly(this.value), 10);
+      qty[i2] = isNaN(v) ? 0 : v;
+      this.classList.toggle("zero", qty[i2] === 0);
+      recalc(); save();
+    });
+    qInputs[a].addEventListener("focus", function () { this.select(); });
+  }
+  var dInputs = rowsEl.querySelectorAll("[data-d]");
+  for (var b = 0; b < dInputs.length; b++) {
+    dInputs[b].addEventListener("input", function () {
+      var k2 = +this.getAttribute("data-d");
+      var v = parseInt(digitsOnly(this.value), 10);
+      extraDenom[k2] = isNaN(v) ? 0 : v;
+      this.value = extraDenom[k2] ? fmt(extraDenom[k2]) : "";
+      recalc(); save();
+    });
+    dInputs[b].addEventListener("focus", function () { this.select(); });
+  }
+  rowRefs = rowsEl.querySelectorAll("[data-a]");
+}
+
+function denomOf(i) {
+  return i < DENOMS.length ? DENOMS[i] : extraDenom[i - DENOMS.length];
+}
+
+function recalc() {
+  var total = 0;
+  for (var i = 0; i < qty.length; i++) {
+    var amt = denomOf(i) * qty[i];
+    total += amt;
+    var cell = rowRefs[i];
+    if (cell) {
+      cell.textContent = fmt(amt);
+      cell.classList.toggle("zero", amt === 0);
+    }
+    var tr = cell ? cell.parentNode : null;
+    if (tr && tr.classList.contains("custom")) {
+      tr.classList.toggle("empty", denomOf(i) === 0 && qty[i] === 0);
+    }
+  }
+  document.getElementById("total").textContent = fmt(total);
+}
+
+// ===== Luu / khoi phuc so lieu tren may =====
+function save() {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify({ q: qty, d: extraDenom }));
+  } catch (e) {}
+}
+function restore() {
+  try {
+    var raw = localStorage.getItem(STORE_KEY);
+    if (!raw) return;
+    var data = JSON.parse(raw);
+    if (data && data.q) {
+      for (var i = 0; i < qty.length && i < data.q.length; i++) qty[i] = +data.q[i] || 0;
+    }
+    if (data && data.d) {
+      for (var k = 0; k < EXTRA && k < data.d.length; k++) extraDenom[k] = +data.d[k] || 0;
+    }
+    var qInputs = rowsEl.querySelectorAll("[data-q]");
+    for (var a = 0; a < qInputs.length; a++) {
+      var i2 = +qInputs[a].getAttribute("data-q");
+      qInputs[a].value = qty[i2];
+      qInputs[a].classList.toggle("zero", qty[i2] === 0);
+    }
+    var dInputs = rowsEl.querySelectorAll("[data-d]");
+    for (var b = 0; b < dInputs.length; b++) {
+      var k2 = +dInputs[b].getAttribute("data-d");
+      dInputs[b].value = extraDenom[k2] ? fmt(extraDenom[k2]) : "";
+    }
+  } catch (e) {}
+}
+
+// ===== Dong ho =====
+function tick() {
+  var n = new Date();
+  function p(x) { return (x < 10 ? "0" : "") + x; }
+  document.getElementById("clock").textContent =
+    p(n.getHours()) + ":" + p(n.getMinutes()) + ":" + p(n.getSeconds()) +
+    " " + n.getDate() + "/" + (n.getMonth() + 1) + "/" + n.getFullYear();
+}
+setInterval(tick, 1000);
+
+// ===== Thong bao nho =====
+var toastTimer = null;
+function toast(msg) {
+  var t = document.getElementById("toast");
+  t.textContent = msg;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.remove("show"); }, 2600);
+}
+
+// ===== Nut chuc nang =====
+document.getElementById("btnPrint").addEventListener("click", function () {
+  window.print();
+});
+document.getElementById("btnPdf").addEventListener("click", function () {
+  toast("Trong hộp in, chọn “Lưu dưới dạng PDF” để lưu file");
+  setTimeout(function () { window.print(); }, 600);
+});
+document.getElementById("btnClear").addEventListener("click", function () {
+  var has = qty.some(function (x) { return x > 0; }) ||
+            extraDenom.some(function (x) { return x > 0; });
+  if (!has) { toast("Bảng đang trống rồi"); return; }
+  if (!confirm("Xóa tất cả số lượng đã nhập?")) return;
+  for (var i = 0; i < qty.length; i++) qty[i] = 0;
+  for (var k = 0; k < EXTRA; k++) extraDenom[k] = 0;
+  var qInputs = rowsEl.querySelectorAll("[data-q]");
+  for (var a = 0; a < qInputs.length; a++) { qInputs[a].value = 0; qInputs[a].classList.add("zero"); }
+  var dInputs = rowsEl.querySelectorAll("[data-d]");
+  for (var b = 0; b < dInputs.length; b++) dInputs[b].value = "";
+  recalc(); save();
+  toast("Đã xóa tất cả");
+});
+
+// ===== May tinh nho =====
+var calc = { cur: "0", acc: null, op: null, fresh: true };
+var calcDisp = document.getElementById("calcDisp");
+function calcShow() { calcDisp.textContent = calc.cur; }
+function calcNum() { return parseFloat(calc.cur) || 0; }
+function calcApply() {
+  if (calc.acc === null || !calc.op) return;
+  var b = calcNum(), a = calc.acc, r = b;
+  if (calc.op === "+") r = a + b;
+  else if (calc.op === "−") r = a - b;
+  else if (calc.op === "×") r = a * b;
+  else if (calc.op === "÷") r = b === 0 ? NaN : a / b;
+  calc.cur = isNaN(r) ? "Lỗi" : String(Math.round(r * 1e10) / 1e10);
+  calc.acc = null; calc.op = null; calc.fresh = true;
+}
+function calcKey(k) {
+  if (/^[0-9]$/.test(k)) {
+    if (calc.fresh || calc.cur === "0" || calc.cur === "Lỗi") { calc.cur = k; calc.fresh = false; }
+    else if (calc.cur.replace(/[^\d]/g, "").length < 15) calc.cur += k;
+  } else if (k === ".") {
+    if (calc.fresh) { calc.cur = "0."; calc.fresh = false; }
+    else if (calc.cur.indexOf(".") < 0) calc.cur += ".";
+  } else if (k === "C") {
+    calc = { cur: "0", acc: null, op: null, fresh: true };
+  } else if (k === "⌫") {
+    if (!calc.fresh) {
+      calc.cur = calc.cur.length > 1 ? calc.cur.slice(0, -1) : "0";
+      if (calc.cur === "" || calc.cur === "-") calc.cur = "0";
+    }
+  } else if (k === "%") {
+    calc.cur = String(calcNum() / 100); calc.fresh = true;
+  } else if (k === "=") {
+    calcApply();
+  } else { // phep tinh
+    if (calc.acc !== null && !calc.fresh) calcApply();
+    if (calc.cur !== "Lỗi") { calc.acc = calcNum(); calc.op = k; calc.fresh = true; }
+  }
+  calcShow();
+}
+(function buildCalc() {
+  var keys = ["C", "⌫", "%", "÷",
+              "7", "8", "9", "×",
+              "4", "5", "6", "−",
+              "1", "2", "3", "+",
+              "0", ".", "="];
+  var grid = document.getElementById("calcGrid");
+  keys.forEach(function (k) {
+    var b = document.createElement("button");
+    b.textContent = k;
+    if ("÷×−+%".indexOf(k) >= 0) b.className = "op";
+    if (k === "=") b.className = "eq";
+    if (k === "0") b.style.gridColumn = "span 2";
+    b.addEventListener("click", function () { calcKey(k); });
+    grid.appendChild(b);
+  });
+})();
+document.getElementById("btnCalc").addEventListener("click", function () {
+  var c = document.getElementById("calc");
+  c.hidden = !c.hidden;
+  if (!c.hidden) c.scrollIntoView({ behavior: "smooth", block: "nearest" });
+});
+
+// ===== Khoi dong =====
+buildRows();
+restore();
+recalc();
+tick();
+
+if ("serviceWorker" in navigator && location.protocol === "https:") {
+  navigator.serviceWorker.register("sw.js").catch(function () {});
+}
+</script>
+</body>
+</html>
