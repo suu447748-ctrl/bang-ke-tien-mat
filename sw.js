@@ -1,32 +1,14 @@
-var CACHE = "bang-ke-tien-mat-v3";
-var FILES = ["./", "index.html", "manifest.json", "icon-192.png", "icon-512.png"];
-
-self.addEventListener("install", function (e) {
-  e.waitUntil(
-    caches.open(CACHE).then(function (c) { return c.addAll(FILES); })
-      .then(function () { return self.skipWaiting(); })
-  );
-});
-
+// Kill switch: xoa toan bo ban cu da luu tren may nguoi dung va tu huy,
+// de dien thoai khong con phuc vu ban app cu tu bo nho nua.
+self.addEventListener("install", function (e) { self.skipWaiting(); });
 self.addEventListener("activate", function (e) {
   e.waitUntil(
     caches.keys().then(function (keys) {
-      return Promise.all(keys.map(function (k) {
-        return k === CACHE ? null : caches.delete(k);
-      }));
-    }).then(function () { return self.clients.claim(); })
-  );
-});
-
-self.addEventListener("fetch", function (e) {
-  if (e.request.method !== "GET") return;
-  e.respondWith(
-    caches.match(e.request).then(function (hit) {
-      return hit || fetch(e.request).then(function (res) {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(e.request, copy); });
-        return res;
-      });
-    })
+      return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+    }).then(function () { return self.registration.unregister(); })
+      .then(function () { return self.clients.matchAll(); })
+      .then(function (clients) {
+        clients.forEach(function (c) { if (c.url) c.navigate(c.url); });
+      })
   );
 });
